@@ -28,7 +28,7 @@ Single Node process: `dist/server.cjs` serves the API and the built frontend fro
 ## Render Deployment (Web Service, not Static Site)
 1. Create a hosted MySQL database (empty) and a Web Service from this repo.
 2. Build command: `npm install && npm run build` · Start command: `npm start` · Health check path: `/readyz`.
-3. Environment: `NODE_ENV=production`, `MYSQL_URL` (must include db name; add `DB_SSL=true` if the host requires TLS), `APP_URL` + `VITE_APP_URL` (service URL), `ADMIN_PHONE/ADMIN_PASSWORD/ADMIN_USERNAME` (clean values, no commas), `OPENROUTER_*`, `PAYMENT_*` (+ `PAYMENT_WEBHOOK_URL` on the service URL), `CLOUDINARY_*`.
+3. Environment: `NODE_ENV=production`, `MYSQL_URL` (must include db name; if the host requires TLS, use `?ssl-mode=REQUIRED` in the URL or set `DB_SSL=true`), `APP_URL` + `VITE_APP_URL` (service URL), `ADMIN_PHONE/ADMIN_PASSWORD/ADMIN_USERNAME` (clean values, no commas), `OPENROUTER_*`, `PAYMENT_*` (+ `PAYMENT_WEBHOOK_URL` on the service URL), `CLOUDINARY_*`.
 4. After first green deploy, activate admin once: `POST /api/admin/access/activate` (one-shot — later `ADMIN_*` edits are ignored once seeded).
 
 ## SmarterASP Deployment (Node.js via IISNode)
