@@ -4,8 +4,41 @@ import * as schema from "./schema";
 
 export type AppDb = ReturnType<typeof drizzle<typeof schema>>;
 
+export type SslMode = "DISABLED" | "PREFERRED" | "REQUIRED" | "VERIFY_CA" | "VERIFY_IDENTITY";
+
 let dbInstance: AppDb | null = null;
 let poolInstance: mysql.Pool | null = null;
+
+function normalizeSslMode(value: string | null | undefined): SslMode | null {
+  if (!value) return null;
+  const mode = value.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if (["DISABLED", "FALSE", "0", "OFF", "NO"].includes(mode)) return "DISABLED";
+  if (mode === "PREFERRED") return "PREFERRED";
+  if (["REQUIRED", "TRUE", "1", "ON", "YES"].includes(mode)) return "REQUIRED";
+  if (mode === "VERIFY_CA") return "VERIFY_CA";
+  if (mode === "VERIFY_IDENTITY") return "VERIFY_IDENTITY";
+  return null;
+}
+
+/**
+ * Decide whether the connection must use TLS.
+ *
+ * `ssl-mode` is MySQL CLI / libmysqlclient syntax; mysql2 does not read it,
+ * and this file builds the pool options by hand, so the query string would
+ * otherwise be dropped and a TLS-only server (Aiven, PlanetScale, RDS with
+ * "require SSL", ...) would reject the plaintext connection. The env vars the
+ * deployment docs already use take precedence, then the URL spelling.
+ */
+export function resolveSslMode(url: URL): SslMode {
+  const fromEnv = normalizeSslMode(process.env.DB_SSL) ?? normalizeSslMode(process.env.SSL_MODE);
+  if (fromEnv) return fromEnv;
+
+  for (const key of ["ssl-mode", "ssl_mode", "sslmode", "ssl", "tls"]) {
+    const fromUrl = normalizeSslMode(url.searchParams.get(key));
+    if (fromUrl) return fromUrl;
+  }
+  return "DISABLED";
+}
 
 export function getDb(): AppDb | null {
   if (dbInstance) return dbInstance;
@@ -44,9 +77,18 @@ export function getDb(): AppDb | null {
       keepAliveInitialDelay: 10000,
     };
     
-    if (process.env.DB_SSL === "true" || process.env.SSL_MODE?.toUpperCase() === "REQUIRED") {
+    const sslMode = resolveSslMode(urlObj);
+    if (sslMode !== "DISABLED") {
+      // PREFERRED is treated like REQUIRED: once TLS is requested mysql2 has
+      // no plaintext fallback, and every server that advertises PREFERRED
+      // support can complete the handshake.
+      // REQUIRED encrypts without proving the certificate (matching the CLI);
+      // VERIFY_CA / VERIFY_IDENTITY, or an explicit opt-in, verify it.
       config.ssl = {
-        rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === "true",
+        rejectUnauthorized:
+          sslMode === "VERIFY_CA" ||
+          sslMode === "VERIFY_IDENTITY" ||
+          process.env.DB_SSL_REJECT_UNAUTHORIZED === "true",
       };
     }
     
